@@ -207,14 +207,14 @@ notebooks/
 ├── 6_evaluation/              metrics, confidence intervals, ensembles, comparisons
 ├── 7_interpretability/        heatmaps, ablation, top-50 patches, QuPath export, attention regions
 └── 8_external_test_nimhans/   the second-hospital test
-src/                           Python code imported by the notebooks (patching, NAS access, Virchow2) and configs
+preprocessing/                 Python code for slide reading, tissue detection, patching, NAS access, Virchow2 features, and configs
 ```
 
 | Folder | Notebook | What it does |
 |---|---|---|
 | 1 | `01_copy_patches_from_nas` | copies the patches of the first 96-slide subset from the lab NAS to the GPU server |
 | 1 | `06_extract_patches_all` | patch extraction for all labelled slides (224 px at 0.5 µm/px, tissue mask, ≥ 50 % tissue, JPEG q90) |
-| 1 | `src/scripts/extract_patches.py` | the original patch extraction of the 96-slide subset (script) |
+| 1 | `preprocessing/scripts/extract_patches.py` | the original patch extraction of the 96-slide subset (script) |
 | 2 | `02_virchow2_features` | Virchow2 vectors for the 96-slide subset (original and Macenko colours) |
 | 2 | `03_verify_features` | checks every feature file (rows, coordinates, NaN / Inf, dead dimensions) |
 | 2 | `02b_virchow2_features_all` | Virchow2 vectors for all 263 slides (original and Macenko) |
@@ -245,8 +245,8 @@ src/                           Python code imported by the notebooks (patching, 
   Settings are passed as environment variables (for example `FEATURE_SET`, `GPU`, `QUICK=1` for a short test run);
   each notebook lists its settings in its first cell.
 - **Paths are specific to our server**: every notebook sets `ROOT = "/mnt/prof-sushree/sathvik"` at the top and reads /
-  writes the run folders under it. Change `ROOT` (and the NAS host in `src/configs/`) for another machine, and put
-  `src/` on the Python path.
+  writes the run folders under it. Change `ROOT` (and the NAS host in `preprocessing/configs/`) for another machine, and put
+  `preprocessing/` on the Python path.
 - **Secrets are never stored in the code**: the NAS password comes from the environment variable `NAS_PW`, the
   Hugging Face token from a `.env` file (`HF_TOKEN=...`) in `ROOT`.
 - Python 3.12; package versions in `requirements.txt`. Virchow2 (`paige-ai/Virchow2`) and Phikon-v2
