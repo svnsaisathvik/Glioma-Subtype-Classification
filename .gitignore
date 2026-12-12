@@ -1,0 +1,43 @@
+# Secrets (NAS password and Hugging Face token must never be committed)
+.env
+.env.*
+*.key
+*.pem
+
+# Slides, patches, features, model weights
+*.svs
+*.vsi
+*.ets
+*.tif
+*.tiff
+*.ndpi
+*.h5
+*.hdf5
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+hf_cache/
+
+# Run outputs (executed notebooks, logs, results, QuPath exports)
+runs/
+logs/
+outputs/
+*.log
+*.geojson
+*.csv.gz
+
+# Python and Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
