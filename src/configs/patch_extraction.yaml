@@ -1,0 +1,40 @@
+# Patch extraction for the TCGA glioma WSIs (stage 1 of the Virchow2 + MIL pipeline)
+
+nas:
+  host: 172.16.202.70
+  username: naspathousr2
+  password_env: NAS_PW            # password is read from this environment variable, never stored here
+  share: home
+  slides_dir: ShivamParav/glioma_slides
+  output_dir: Sathvik/tcga_patches
+
+data:
+  labels_csv: D:/Sathvik/Sathvik/TCGA/slide_labels.csv
+  slide_types: [DX]               # DX = FFPE diagnostic; add BS, TS to include frozen sections
+  label_names:
+    subtype_1: Glioblastoma
+    subtype_2: Astrocytoma
+    subtype_3: Oligodendroglioma
+
+local:
+  tmp_dir: D:/Sathvik/Sathvik/tmp_wsi                       # slides are downloaded here one at a time, then deleted
+  work_dir: D:/Sathvik/Sathvik/project/outputs/patch_extraction
+
+patch:
+  size: 224                       # PATCH_SIZE: output patch side in pixels (Virchow2 input)
+  target_mpp: 0.5                 # TARGET_MPP: microns per pixel of the saved patch (20x equivalent)
+  level: auto                     # LEVEL: pyramid level to read from; auto = finest level not coarser than target_mpp
+  mpp_tolerance: 0.15             # a level counts as "not coarser" if its mpp <= target_mpp * (1 + tol)
+  min_tissue_ratio: 0.5           # MIN_TISSUE_RATIO: fraction of the patch that must be tissue
+  jpeg_quality: 90                # patches are stored JPEG-encoded inside the per-slide HDF5
+  num_workers: 4                  # threads reading/encoding patches
+
+tissue:
+  mask_mpp: 8.0                   # resolution (um/px) of the tissue mask
+  tissue_threshold: otsu          # TISSUE_THRESHOLD: "otsu" or a fixed saturation value 0-255
+  min_saturation: 8               # floor for the Otsu threshold (background saturation is ~0-2)
+  max_saturation: 15              # cap for the Otsu threshold so pale / lightly stained tissue is kept
+  max_value_for_dark: 30          # pixels darker than this (V channel) are treated as non-tissue (black borders)
+  median_blur: 7
+  morph_kernel_um: 64             # closing/opening kernel size in microns
+  min_component_um2: 200000       # tissue pieces smaller than this (~0.45 mm x 0.45 mm) are dropped

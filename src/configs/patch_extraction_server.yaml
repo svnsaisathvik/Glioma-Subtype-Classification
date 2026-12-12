@@ -1,0 +1,40 @@
+# Same patch/tissue settings as configs/patch_extraction.yaml (so the 96 slides done earlier stay consistent),
+# but for the GPU server: ALL labelled slides on the NAS (DX + frozen BS/TS), output stays on the server.
+
+nas:
+  host: 172.16.202.70
+  username: naspathousr2
+  password_env: NAS_PW            # read from the environment, never stored here
+  share: home
+  slides_dir: ShivamParav/glioma_slides
+
+data:
+  labels_csv: /mnt/prof-sushree/sathvik/data/slide_labels.csv
+  slide_types: [DX, BS, TS]
+  label_names:
+    subtype_1: Glioblastoma
+    subtype_2: Astrocytoma
+    subtype_3: Oligodendroglioma
+
+local:
+  tmp_dir: /tmp/sathvik_wsi                                   # local disk, slides deleted after extraction
+  out_dir: /mnt/prof-sushree/sathvik/data/patches             # same tree as the first 96 slides
+
+patch:
+  size: 224
+  target_mpp: 0.5
+  level: auto
+  mpp_tolerance: 0.15
+  min_tissue_ratio: 0.5
+  jpeg_quality: 90
+  num_workers: 8                  # threads per slide
+
+tissue:
+  mask_mpp: 8.0
+  tissue_threshold: otsu
+  min_saturation: 8
+  max_saturation: 15
+  max_value_for_dark: 30
+  median_blur: 7
+  morph_kernel_um: 64
+  min_component_um2: 200000

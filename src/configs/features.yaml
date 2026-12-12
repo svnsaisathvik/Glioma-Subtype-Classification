@@ -1,0 +1,26 @@
+# Virchow2 feature extraction (stage 2): frozen encoder, one embedding per extracted patch
+
+nas:
+  host: 172.16.202.70
+  username: naspathousr2
+  password_env: NAS_PW
+  share: home
+  patches_dir: Sathvik/tcga_patches              # input: <slide_id>/patches.h5 from stage 1
+  output_dir: Sathvik/tcga_features/virchow2     # output: <slide_id>.h5
+
+local:
+  env_file: D:/Sathvik/Sathvik/project/.env              # holds HF_TOKEN (never copied anywhere else)
+  hf_cache: D:/Sathvik/Sathvik/hf_cache
+  tmp_dir: D:/Sathvik/Sathvik/tmp_feat                   # patches.h5 is downloaded here, then deleted
+  features_dir: D:/Sathvik/Sathvik/project/outputs/features/virchow2   # local copy of embeddings for MIL training
+  patch_manifest: D:/Sathvik/Sathvik/project/outputs/patch_extraction/manifest.csv
+  subset_csv: D:/Sathvik/Sathvik/project/outputs/patch_extraction/subset_50gb.csv
+
+model:
+  hf_id: hf-hub:paige-ai/Virchow2
+  embedding: cls+mean_patch    # concat(class token, mean of the 256 patch tokens; register tokens excluded)
+  precision: fp16              # weights + autocast in fp16 (fits the 4 GB RTX 3050); fp32 for CPU fallback
+  batch_size: auto             # auto = largest power of 2 that fits, found at start-up
+  max_batch_size: 64
+  decode_threads: 6            # JPEG decoding threads feeding the GPU
+  storage_dtype: float16       # embeddings saved as float16 (halves disk; checked against fp32 in sanity check)
