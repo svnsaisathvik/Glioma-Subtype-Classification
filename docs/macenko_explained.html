@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macenko stain normalization, step by step</title>
+<style>
+:root{--bg:#fafaf8;--card:#fff;--tx:#1f1f1d;--tx2:#5f5e5a;--tx3:#888780;--bd:#e3e1da;--acc:#534AB7;--soft:#f1efe8;--good:#3B6D11;--bad:#A32D2D;--hl:#FAEEDA}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1a19;--card:#232322;--tx:#ecebe6;--tx2:#b4b2a9;--tx3:#888780;--bd:#3a3a38;--acc:#AFA9EC;--soft:#2c2c2a;--good:#97C459;--bad:#F09595;--hl:#4a3a1a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}
+.wrap{max-width:1000px;margin:0 auto;padding:22px 18px 60px}
+h1{font-size:22px;font-weight:500;margin:0 0 2px}
+.sub{color:var(--tx2);font-size:14px;margin:0 0 16px}
+.nav{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+button{font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx);cursor:pointer}
+button:hover{border-color:var(--tx3)}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.dots{display:flex;gap:6px;flex-wrap:wrap;flex:1;justify-content:center}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--bd);cursor:pointer}
+.dot.cur{background:var(--acc)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:18px 20px}
+.stepno{font-size:13px;color:var(--tx3)}
+.title{font-size:19px;font-weight:500;margin:2px 0 12px}
+.box{background:var(--soft);border-radius:8px;padding:9px 14px;margin:0 0 8px;font-size:15px}
+.box b{font-weight:500}
+.math{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--tx2);margin:6px 0 0}
+.stage{margin-top:14px;position:relative}
+canvas{display:block;max-width:100%;border-radius:8px}
+.ctrl{display:flex;gap:8px;justify-content:center;margin:8px 0;flex-wrap:wrap;font-size:13px;color:var(--tx2);align-items:center}
+.lab{font-size:12px;color:var(--tx2);text-align:center;margin-top:4px}
+.mono{font-family:ui-monospace,Menlo,monospace}
+table{border-collapse:collapse;margin:12px auto 0;font-size:13px}
+td,th{border:1px solid var(--bd);padding:4px 9px;text-align:center}
+th{font-weight:500;background:var(--soft)}
+.sw{display:inline-block;width:22px;height:22px;border-radius:4px;border:1px solid var(--bd);vertical-align:middle}
+.tblcap{font-size:12px;color:var(--tx3);text-align:center;margin-top:16px}
+.flex{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
+.fade{transition:opacity .9s,transform .9s}
+.flow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;font-size:13px}
+.flow .st{background:var(--soft);border:1px solid var(--bd);border-radius:8px;padding:8px 10px;text-align:center;max-width:130px}
+.flow .ar{color:var(--tx3)}
+.kbd{font-size:12px;color:var(--tx3);text-align:center;margin-top:10px}
+input[type=range]{width:320px;max-width:80%}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Macenko stain normalization, step by step</h1>
+<p class="sub">A small fake H&amp;E slide (faded), run through the real algorithm in your browser. Five marked pixels A to E are tracked through every step.</p>
+<div class="nav">
+<button id="prev">&larr; Back</button>
+<button id="replay">Replay animation</button>
+<div class="dots" id="dots"></div>
+<button id="next">Next &rarr;</button>
+</div>
+<div class="card">
+<div class="stepno" id="stepno"></div>
+<div class="title" id="title"></div>
+<div class="box"><b>What we do:</b> <span id="what"></span><div class="math" id="math"></div></div>
+<div class="box"><b>What it means:</b> <span id="mean"></span></div>
+<div class="stage" id="stage"></div>
+<div id="table"></div>
+</div>
+<div class="kbd">Arrow keys move between steps. In the 3D views you can drag to rotate.</div>
+</div>
+
+<script>
+// ---------- helpers ----------
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const nrm=a=>Math.hypot(a[0],a[1],a[2]);
+const unit=a=>{const n=nrm(a)||1;return a.map(v=>v/n)};
+const add=(a,b,s=1)=>a.map((v,i)=>v+s*b[i]);
+const mul=(a,s)=>a.map(v=>v*s);
+const lerp=(a,b,t)=>a+(b-a)*t;
+const lerp3=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+const f2=v=>v.toFixed(2),f3=v=>v.toFixed(3);
+const rgbs=a=>`rgb(${a.map(v=>Math.round(Math.max(0,Math.min(255,v)))).join(',')})`;
+const od2rgb=od=>od.map(v=>Math.max(0,Math.min(255,256*Math.pow(10,-v)-1)));
+const rgb2od=c=>c.map(v=>-Math.log10((v+1)/256));
+function pct(arr,p){const s=Float64Array.from(arr).sort();return s[Math.min(s.length-1,Math.max(0,Math.floor(p/100*(s.length-1))))]}
+function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function eig3(A){let a=A.map(r=>r.slice()),V=[[1,0,0],[0,1,0],[0,0,1]];
+ for(let sweep=0;sweep<50;sweep++){for(let p=0;p<2;p++)for(let q=p+1;q<3;q++){if(Math.abs(a[p][q])<1e-12)continue;
+  const th=(a[q][q]-a[p][p])/(2*a[p][q]),t=Math.sign(th||1)/(Math.abs(th)+Math.sqrt(th*th+1)),c=1/Math.sqrt(t*t+1),s=t*c;
+  for(let k=0;k<3;k++){const akp=a[k][p],akq=a[k][q];a[k][p]=c*akp-s*akq;a[k][q]=s*akp+c*akq}
+  for(let k=0;k<3;k++){const apk=a[p][k],aqk=a[q][k];a[p][k]=c*apk-s*aqk;a[q][k]=s*apk+c*aqk}
+  for(let k=0;k<3;k++){const vkp=V[k][p],vkq=V[k][q];V[k][p]=c*vkp-s*vkq;V[k][q]=s*vkp+c*vkq}}}
+ const vals=[a[0][0],a[1][1],a[2][2]],idx=[0,1,2].sort((i,j)=>vals[j]-vals[i]);
+ return{vals:idx.map(i=>vals[i]),vecs:idx.map(i=>[V[0][i],V[1][i],V[2][i]])}}
+
+// ---------- make fake slides ----------
+const W=320,H=220,N=W*H;
+const TRUE_H=unit([.70,.65,.30]),TRUE_E=unit([.10,.95,.30]);
+const REF_H=[.5626,.7201,.4062],REF_E=[.2159,.8012,.5581];
+const PLANT=[{n:'A',x:40,y:30,c:[0,0]},{n:'B',x:120,y:60,c:[.6,0]},{n:'C',x:200,y:110,c:[.4,.2]},{n:'D',x:250,y:170,c:[.2,.4]},{n:'E',x:80,y:170,c:[0,.6]}];
+function valueNoise(r,cells){const g=[];for(let i=0;i<=cells+1;i++){g.push([]);for(let j=0;j<=cells+1;j++)g[i].push(r())}
+ return(x,y)=>{const fx=x*cells,fy=y*cells,i=Math.floor(fx),j=Math.floor(fy),u=fx-i,v=fy-j,s=t=>t*t*(3-2*t);
+  const a=g[i][j],b=g[i+1][j],c=g[i][j+1],d=g[i+1][j+1];return lerp(lerp(a,b,s(u)),lerp(c,d,s(u)),s(v))}}
+function makeSlide(seed,hS,eS,hScale,eScale,plant){
+ const r=rng(seed),n1=valueNoise(r,5),n2=valueNoise(r,14),n3=valueNoise(r,30);
+ const cH=new Float32Array(N),cE=new Float32Array(N);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const u=x/W,v=y/H,t=.65*n1(u,v)+.35*n2(u,v);
+  const tissue=Math.min(1,Math.max(0,(t-.36)/.08));const i=y*W+x;
+  cE[i]=tissue*(.25+.3*n3(u,v)+.05*n2(u,v));cH[i]=tissue*.02}
+ for(let k=0;k<90;k++){const cx=r()*W,cy=r()*H,rx=4+r()*5,ry=3+r()*4,a=r()*Math.PI,str=.35+r()*.25;
+  const ca=Math.cos(a),sa=Math.sin(a);
+  for(let y=Math.max(0,Math.floor(cy-10));y<Math.min(H,cy+10);y++)for(let x=Math.max(0,Math.floor(cx-10));x<Math.min(W,cx+10);x++){
+   const dx=x-cx,dy=y-cy,px=(dx*ca+dy*sa)/rx,py=(-dx*sa+dy*ca)/ry,d=px*px+py*py;if(d>1.3)continue;
+   const i=y*W+x;if(cE[i]<.05)continue;const w=Math.min(1,Math.max(0,(1.3-d)/.5));cH[i]=Math.max(cH[i],w*str);cE[i]*=1-.75*w}}
+ const rgb=new Uint8ClampedArray(N*4);
+ for(let i=0;i<N;i++){const h=cH[i]*hScale,e=cE[i]*eScale;
+  for(let ch=0;ch<3;ch++){const od=h*hS[ch]+e*eS[ch]+gauss(r)*.012;rgb[i*4+ch]=Math.round(Math.max(0,Math.min(255,256*Math.pow(10,-od)-1)))}rgb[i*4+3]=255}
+ if(plant)for(const p of plant){for(let y=p.y-4;y<p.y+4;y++)for(let x=p.x-4;x<p.x+4;x++){const i=y*W+x;
+  for(let ch=0;ch<3;ch++)rgb[i*4+ch]=Math.round(Math.max(0,Math.min(255,255*Math.pow(10,-(p.c[0]*hS[ch]+p.c[1]*eS[ch])))))}}
+ return rgb}
+const SRC=makeSlide(7,TRUE_H,TRUE_E,1,1,PLANT);
+const TGT=makeSlide(21,REF_H,REF_E,3.3,1.9,null);
+
+// ---------- Macenko ----------
+const BETA=0.15,ALPHA=1;
+function macenko(rgb){
+ const od=new Float32Array(N*3),keep=new Uint8Array(N),idx=[];
+ for(let i=0;i<N;i++){const o=rgb2od([rgb[i*4],rgb[i*4+1],rgb[i*4+2]]);od[i*3]=o[0];od[i*3+1]=o[1];od[i*3+2]=o[2];if(nrm(o)>=BETA){keep[i]=1;idx.push(i)}}
+ const M=[[0,0,0],[0,0,0],[0,0,0]];
+ for(const i of idx)for(let a=0;a<3;a++)for(let b=0;b<3;b++)M[a][b]+=od[i*3+a]*od[i*3+b];
+ const e=eig3(M);let v1=e.vecs[0],v2=e.vecs[1],v3=e.vecs[2];
+ if(v1[0]+v1[1]+v1[2]<0)v1=mul(v1,-1);if(v2[0]<0)v2=mul(v2,-1);
+ const sv=e.vals.map(v=>Math.sqrt(Math.max(0,v)));
+ const ang=idx.map(i=>{const o=[od[i*3],od[i*3+1],od[i*3+2]];return Math.atan2(dot(o,v2),dot(o,v1))});
+ const aMin=pct(ang,ALPHA),aMax=pct(ang,100-ALPHA);
+ let s1=unit(add(mul(v1,Math.cos(aMin)),v2,Math.sin(aMin))),s2=unit(add(mul(v1,Math.cos(aMax)),v2,Math.sin(aMax)));
+ let vH=s1,vE=s2;if(s2[0]>s1[0]){vH=s2;vE=s1}
+ const a=dot(vH,vH),b=dot(vH,vE),d=dot(vE,vE),det=a*d-b*b;
+ const conc=o=>{const p=dot(vH,o),q=dot(vE,o);return[(d*p-b*q)/det,(a*q-b*p)/det]};
+ const C=new Float32Array(N*2);for(let i=0;i<N;i++){const c=conc([od[i*3],od[i*3+1],od[i*3+2]]);C[i*2]=c[0];C[i*2+1]=c[1]}
+ const hv=idx.map(i=>C[i*2]),ev=idx.map(i=>C[i*2+1]);
+ return{od,keep,idx,v1,v2,v3,sv,ang,aMin,aMax,vH,vE,C,conc,maxC:[pct(hv,99),pct(ev,99)],hv,ev}}
+const R=macenko(SRC),T=macenko(TGT);
+const SCL=[T.maxC[0]/R.maxC[0],T.maxC[1]/R.maxC[1]];
+const OUT=new Uint8ClampedArray(N*4),ONLYH=new Uint8ClampedArray(N*4),ONLYE=new Uint8ClampedArray(N*4);
+for(let i=0;i<N;i++){const h=R.C[i*2]*SCL[0],e=R.C[i*2+1]*SCL[1];
+ const o=od2rgb([0,1,2].map(c=>Math.max(0,h)*T.vH[c]+Math.max(0,e)*T.vE[c]));
+ const oh=od2rgb(R.vH.map(v=>Math.max(0,R.C[i*2])*v)),oe=od2rgb(R.vE.map(v=>Math.max(0,R.C[i*2+1])*v));
+ for(let c=0;c<3;c++){OUT[i*4+c]=o[c];ONLYH[i*4+c]=oh[c];ONLYE[i*4+c]=oe[c]}OUT[i*4+3]=ONLYH[i*4+3]=ONLYE[i*4+3]=255}
+
+// tracked pixels
+const TP=PLANT.map(p=>{const i=p.y*W+p.x,rgb=[SRC[i*4],SRC[i*4+1],SRC[i*4+2]],od=rgb2od(rgb),x=dot(od,R.v1),y=dot(od,R.v2),len=Math.hypot(x,y)||1;
+ const c=R.conc(od),cs=[c[0]*SCL[0],c[1]*SCL[1]],out=[OUT[i*4],OUT[i*4+1],OUT[i*4+2]];
+ return{n:p.n,i,rgb,I:rgb.map(v=>v/255),od,len:nrm(od),kept:nrm(od)>=BETA,x,y,ux:x/len,uy:y/len,ang:Math.atan2(y,x)*180/Math.PI,c,cs,out}});
+const DEG=180/Math.PI;
+
+// 3D sample
+const r0=rng(3),SAMPLE=[];for(let k=0;k<1600;k++){SAMPLE.push(Math.floor(r0()*N))}
+const PTS=SAMPLE.map(i=>{const rgb=[SRC[i*4],SRC[i*4+1],SRC[i*4+2]],od=[R.od[i*3],R.od[i*3+1],R.od[i*3+2]];
+ const x=dot(od,R.v1),y=dot(od,R.v2),proj=add(mul(R.v1,x),R.v2,y),l=Math.hypot(x,y)||1;
+ return{rgb,I:rgb.map(v=>v/255),od,proj,unitp:mul(proj,1/l),x,y,keep:nrm(od)>=BETA}});
+TP.forEach(t=>{const proj=add(mul(R.v1,t.x),R.v2,t.y);t.proj=proj;t.unitp=mul(proj,1/(Math.hypot(t.x,t.y)||1))});
+
+// ---------- drawing utils ----------
+function imgCanvas(data,scale=2,cls=''){const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').putImageData(new ImageData(data,W,H),0,0);c.style.width=W*scale+'px';c.className=cls;return c}
+function markers(canvas,list){const g=canvas.getContext('2d');g.font='bold 13px system-ui';list.forEach(p=>{g.strokeStyle='#000';g.lineWidth=3;g.strokeRect(p.x-7,p.y-7,14,14);g.strokeStyle='#fff';g.lineWidth=1.5;g.strokeRect(p.x-7,p.y-7,14,14);
+ g.fillStyle='#fff';g.strokeStyle='#000';g.lineWidth=3;g.strokeText(p.n,p.x+10,p.y-8);g.fillText(p.n,p.x+10,p.y-8)})}
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+let anim=null;
+function tween(dur,fn,done){if(anim)cancelAnimationFrame(anim);const t0=performance.now();
+ const step=now=>{const t=Math.min(1,(now-t0)/dur);fn(ease(t));if(t<1)anim=requestAnimationFrame(step);else{anim=null;done&&done()}};anim=requestAnimationFrame(step)}
+
+// ---------- 3D view ----------
+const V3={yaw:-0.6,pitch:0.35,auto:true,state:null,cv:null,raf:null};
+function make3D(){const cv=document.createElement('canvas');cv.width=900;cv.height=520;cv.style.width='100%';cv.style.maxWidth='900px';cv.style.cursor='grab';
+ let drag=null;cv.onpointerdown=e=>{drag=[e.clientX,e.clientY,V3.yaw,V3.pitch];V3.auto=false;cv.setPointerCapture(e.pointerId)};
+ cv.onpointermove=e=>{if(!drag)return;V3.yaw=drag[2]+(e.clientX-drag[0])*.01;V3.pitch=Math.max(-1.4,Math.min(1.4,drag[3]+(e.clientY-drag[1])*.01));draw3D()};
+ cv.onpointerup=()=>{drag=null};V3.cv=cv;
+ const ctl=document.createElement('div');ctl.className='ctrl';ctl.innerHTML=`<button id="rot">${V3.auto?'Stop rotating':'Auto rotate'}</button><span>drag the picture to turn it</span>`;
+ ctl.querySelector('#rot').onclick=e=>{V3.auto=!V3.auto;e.target.textContent=V3.auto?'Stop rotating':'Auto rotate'};
+ const loop=()=>{if(!V3.cv||!document.body.contains(V3.cv)){V3.raf=null;return}if(V3.auto&&!anim){V3.yaw+=.004;draw3D()}V3.raf=requestAnimationFrame(loop)};
+ if(!V3.raf)V3.raf=requestAnimationFrame(loop);
+ return[cv,ctl]}
+function P3(p){const t=(V3.state&&V3.state.tOD)||0,cx=lerp(.5,.24,t),cy=lerp(.5,.3,t),cz=lerp(.5,.14,t),S=lerp(300,620,t),x=p[0]-cx,y=p[1]-cy,z=p[2]-cz;
+ const cyw=Math.cos(V3.yaw),syw=Math.sin(V3.yaw),cp=Math.cos(V3.pitch),sp=Math.sin(V3.pitch);
+ const x1=x*cyw-y*syw,y1=x*syw+y*cyw;const yy=z*cp-y1*sp,depth=z*sp+y1*cp;return[450+x1*S,270-yy*S,depth]}
+function line3(g,a,b,col,w,dash){const p=P3(a),q=P3(b);g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();g.setLineDash([])}
+function text3(g,p,t,col,size=14){const q=P3(p);g.fillStyle=col;g.font=`${size}px system-ui`;g.fillText(t,q[0]+6,q[1]-6)}
+function arrow3(g,a,b,col,w,label){line3(g,a,b,col,w);const p=P3(a),q=P3(b),ang=Math.atan2(q[1]-p[1],q[0]-p[0]);g.fillStyle=col;g.beginPath();g.moveTo(q[0],q[1]);g.lineTo(q[0]-12*Math.cos(ang-.4),q[1]-12*Math.sin(ang-.4));g.lineTo(q[0]-12*Math.cos(ang+.4),q[1]-12*Math.sin(ang+.4));g.fill();if(label)text3(g,b,label,col,15)}
+function draw3D(){const cv=V3.cv,s=V3.state;if(!cv||!s)return;const g=cv.getContext('2d');g.clearRect(0,0,cv.width,cv.height);
+ const tx=css('--tx'),tx3=css('--tx3'),bd=css('--bd');
+ const L=s.tOD<.5?1:0.7;const ax=[[L,0,0,'R'],[0,L,0,'G'],[0,0,L,'B']];
+ ax.forEach(a=>{arrow3(g,[0,0,0],a.slice(0,3),tx3,1.2);text3(g,a.slice(0,3),(s.tOD<.5?'I ':'OD ')+a[3],tx3,13)});
+ if(s.tOD<.5){for(const e of [[[1,0,0],[1,1,0]],[[0,1,0],[1,1,0]],[[1,0,0],[1,0,1]],[[0,0,1],[1,0,1]],[[0,1,0],[0,1,1]],[[0,0,1],[0,1,1]],[[1,1,0],[1,1,1]],[[1,0,1],[1,1,1]],[[0,1,1],[1,1,1]]])line3(g,e[0],e[1],bd,1,[4,4])}
+ if(s.plane>0){const v1=R.v1,v2=R.v2,c=[[0,-.35],[.85,-.35],[.85,.35],[0,.35]].map(([a,b])=>P3(add(mul(v1,a),v2,b)));
+  g.fillStyle=css('--acc');g.globalAlpha=.12*s.plane;g.beginPath();c.forEach((p,k)=>k?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fill();g.globalAlpha=.5*s.plane;g.strokeStyle=css('--acc');g.lineWidth=1;g.stroke();g.globalAlpha=1}
+ const pos=p=>{let q=lerp3(p.I,p.od,s.tOD);if(s.tProj)q=lerp3(q,p.proj,s.tProj);if(s.tNorm)q=lerp3(q,p.unitp,s.tNorm);return q};
+ const list=PTS.map(p=>({p,q:P3(pos(p))})).sort((a,b)=>a.q[2]-b.q[2]);
+ for(const {p,q} of list){const a=p.keep?1:(1-.9*s.bgFade);g.globalAlpha=a;g.fillStyle=rgbs(p.rgb);g.beginPath();g.arc(q[0],q[1],2.6,0,7);g.fill();if(p.keep||!s.bgFade){g.strokeStyle='rgba(0,0,0,.25)';g.lineWidth=.5;g.stroke()}}
+ g.globalAlpha=1;
+ if(s.tProj>0&&s.tProj<1){g.strokeStyle=tx3;g.lineWidth=.6;g.globalAlpha=.5;TP.forEach(t=>{if(!t.kept)return;line3(g,t.od,t.proj,tx3,.8,[3,3])});g.globalAlpha=1}
+ TP.forEach(t=>{if(s.bgFade&&!t.kept)g.globalAlpha=.3;const q=P3(pos(t));g.fillStyle=rgbs(t.rgb);g.beginPath();g.arc(q[0],q[1],9,0,7);g.fill();g.strokeStyle=tx;g.lineWidth=1.5;g.stroke();g.fillStyle=tx;g.font='bold 15px system-ui';g.fillText(t.n,q[0]+12,q[1]+5);g.globalAlpha=1});
+ if(s.arrows>0){const k=s.arrows*.75;arrow3(g,[0,0,0],mul(R.v1,k),css('--acc'),3,'v1 (main direction)');arrow3(g,[0,0,0],mul(R.v2,k*.6),css('--acc'),3,'v2');if(s.v3)arrow3(g,[0,0,0],mul(R.v3,.12*s.arrows),tx3,2,'v3 (tiny)')}
+ if(s.stains>0){const k=.9*s.stains;arrow3(g,[0,0,0],mul(R.vH,k),rgbs(od2rgb(R.vH)),5,'purple stain (H)');arrow3(g,[0,0,0],mul(R.vE,k),rgbs(od2rgb(R.vE)),5,'pink stain (E)')}
+ g.fillStyle=tx3;g.font='13px system-ui';g.fillText(s.label||'',16,24)}
+function run3D(from,to,dur=1600){V3.state={...from};draw3D();tween(dur,t=>{const st={};for(const k in to)st[k]=typeof to[k]=='number'?lerp(from[k]??0,to[k],t):to[k];V3.state=st;draw3D()})}
+
+// ---------- 2D plane view ----------
+let C2=null;
+function make2D(){const cv=document.createElement('canvas');cv.width=900;cv.height=640;cv.style.width='100%';cv.style.maxWidth='900px';C2=cv;return cv}
+function draw2D(s){const cv=C2,g=cv.getContext('2d');g.clearRect(0,0,cv.width,cv.height);const tx=css('--tx'),tx3=css('--tx3'),acc=css('--acc');
+ const ox=90,oy=240,sc=lerp(560,300,s.tNorm||0);
+ g.strokeStyle=tx3;g.setLineDash([4,4]);g.beginPath();g.moveTo(ox,oy);g.lineTo(880,oy);g.stroke();g.setLineDash([]);
+ g.fillStyle=tx3;g.font='13px system-ui';g.fillText('v1 axis (angle 0°)',760,oy-8);g.fillText('v2 axis',ox+6,20);g.beginPath();g.moveTo(ox,oy);g.lineTo(ox,10);g.stroke();
+ if(s.tNorm>0){g.globalAlpha=s.tNorm;g.strokeStyle=acc;g.lineWidth=1.5;g.beginPath();g.arc(ox,oy,300,-.62,.62);g.stroke();g.fillStyle=acc;g.fillText('every point now at length 1',ox+250,oy+190);g.globalAlpha=1}
+ const pos=(x,y)=>{const l=Math.hypot(x,y)||1;const t=s.tNorm||0;return[ox+sc*lerp(x,x/l,t),oy-sc*lerp(y,y/l,t)]};
+ if(s.rays>0){const amin=R.aMin,amax=R.aMax;[[amax,'99th pct'],[amin,'1st pct']].forEach(([a,l])=>{g.strokeStyle=css('--bad');g.lineWidth=2.5;g.globalAlpha=s.rays;g.beginPath();g.moveTo(ox,oy);g.lineTo(ox+360*Math.cos(a),oy-360*Math.sin(a));g.stroke();g.fillStyle=css('--bad');g.font='bold 14px system-ui';g.fillText(`${l}: ${(a*DEG).toFixed(1)}°`,ox+370*Math.cos(a),oy-370*Math.sin(a)+5);g.globalAlpha=1})}
+ PTS.forEach(p=>{if(!p.keep)return;const[x,y]=pos(p.x,p.y);g.fillStyle=rgbs(p.rgb);g.beginPath();g.arc(x,y,2.6,0,7);g.fill()});
+ TP.forEach(t=>{if(!t.kept)return;const[x,y]=pos(t.x,t.y);if(s.angLines){g.strokeStyle=rgbs(t.rgb);g.lineWidth=1.5;g.beginPath();g.moveTo(ox,oy);g.lineTo(x,y);g.stroke()}
+  g.fillStyle=rgbs(t.rgb);g.beginPath();g.arc(x,y,9,0,7);g.fill();g.strokeStyle=tx;g.lineWidth=1.5;g.stroke();g.fillStyle=tx;g.font='bold 14px system-ui';g.fillText(t.n+(s.angLines?`  ${t.ang.toFixed(1)}°`:''),x+13,y+5)});
+ if(s.hist>0){const hx=90,hy=620,hw=780,hh=150,lo=-35,hi=35,bins=70,cnt=new Array(bins).fill(0);
+  R.ang.forEach(a=>{const d=a*DEG,b=Math.floor((d-lo)/(hi-lo)*bins);if(b>=0&&b<bins)cnt[b]++});const mx=Math.max(...cnt);
+  g.fillStyle=tx3;g.fillText('histogram of angles (all kept pixels)',hx,hy-hh-14);
+  g.strokeStyle=tx3;g.lineWidth=1;g.beginPath();g.moveTo(hx,hy);g.lineTo(hx+hw,hy);g.stroke();
+  for(let b=0;b<bins;b++){const a=(lo+(b+.5)*(hi-lo)/bins)/DEG,col=od2rgb(unit(add(mul(R.v1,Math.cos(a)),R.v2,Math.sin(a))).map(v=>v*.55));
+   const h=cnt[b]/mx*hh*Math.min(1,Math.max(0,s.hist*1.6-b/bins*.6));g.fillStyle=rgbs(col);g.fillRect(hx+b*hw/bins+1,hy-h,hw/bins-2,h)}
+  for(let d=-30;d<=30;d+=10){const x=hx+(d-lo)/(hi-lo)*hw;g.fillStyle=tx3;g.fillText(d+'°',x-10,hy+16)}
+  if(s.rays>0){[R.aMin,R.aMax].forEach(a=>{const x=hx+(a*DEG-lo)/(hi-lo)*hw;g.strokeStyle=css('--bad');g.lineWidth=2;g.globalAlpha=s.rays;g.beginPath();g.moveTo(x,hy);g.lineTo(x,hy-hh-4);g.stroke();g.globalAlpha=1});
+   g.fillStyle=css('--bad');g.globalAlpha=s.rays;g.fillText('1% of pixels outside',hx+(R.aMin*DEG-lo)/(hi-lo)*hw-150,hy-hh+6);g.fillText('1% of pixels outside',hx+(R.aMax*DEG-lo)/(hi-lo)*hw-150,hy-hh-8);g.globalAlpha=1}}}
+function run2D(from,to,dur=1600){draw2D(from);tween(dur,t=>{const st={};for(const k in to)st[k]=lerp(from[k]??0,to[k],t);draw2D(st)})}
+
+// ---------- tables ----------
+function table(cols,caption){const head=`<tr><th>pixel</th><th></th>${cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr>`;
+ const rows=TP.map(t=>`<tr><td><b>${t.n}</b></td><td><span class="sw" style="background:${rgbs(t.rgb)}"></span></td>${cols.map(c=>`<td class="mono">${c[1](t)}</td>`).join('')}</tr>`).join('');
+ return `<div class="tblcap">${caption||'The 5 tracked pixels at this step'}</div><table>${head}${rows}</table>`}
+const vec=a=>'('+a.map(f2).join(', ')+')';
+
+// ---------- histogram of amounts (scaling) ----------
+function amountHist(t){const cv=document.createElement('canvas');cv.width=900;cv.height=380;cv.style.width='100%';cv.style.maxWidth='900px';
+ const draw=t=>{const g=cv.getContext('2d');g.clearRect(0,0,900,380);const tx3=css('--tx3');
+  [[R.hv,R.maxC[0],T.maxC[0],SCL[0],od2rgb(R.vH.map(v=>v*.7)),'purple amount (H)',30],[R.ev,R.maxC[1],T.maxC[1],SCL[1],od2rgb(R.vE.map(v=>v*.7)),'pink amount (E)',210]].forEach(([vals,mx,tmx,s,col,lab,y0])=>{
+   const k=lerp(1,s,t),bins=80,hiV=2.3,cnt=new Array(bins).fill(0);vals.forEach(v=>{const b=Math.floor(v*k/hiV*bins);if(b>=0&&b<bins)cnt[b]++});const m=Math.max(...cnt);
+   const x0=60,w=800,hh=120,base=y0+140;g.fillStyle=tx3;g.font='13px system-ui';g.fillText(lab,x0,y0+10);
+   for(let b=0;b<bins;b++){const h=cnt[b]/m*hh;g.fillStyle=rgbs(col);g.fillRect(x0+b*w/bins,base-h,w/bins-1,h)}
+   g.strokeStyle=tx3;g.beginPath();g.moveTo(x0,base);g.lineTo(x0+w,base);g.stroke();
+   for(let v=0;v<=2.2;v+=.5){g.fillStyle=tx3;g.fillText(v.toFixed(1),x0+v/hiV*w-8,base+15)}
+   const px=x0+mx*k/hiV*w;g.strokeStyle=css('--bad');g.lineWidth=2;g.beginPath();g.moveTo(px,base);g.lineTo(px,y0+14);g.stroke();g.fillStyle=css('--bad');g.font='bold 13px system-ui';g.fillText(`99th pct: ${(mx*k).toFixed(2)}`,px+6,y0+30);
+   const tx=x0+tmx/hiV*w;g.strokeStyle=css('--good');g.setLineDash([5,4]);g.beginPath();g.moveTo(tx,base);g.lineTo(tx,y0+14);g.stroke();g.setLineDash([]);g.fillStyle=css('--good');g.fillText(`target: ${tmx.toFixed(2)}`,tx+6,y0+48)})};
+ draw(t||0);return[cv,draw]}
+
+// ---------- steps ----------
+const st=document.getElementById('stage');
+const tp=n=>TP.find(t=>t.n==n);
+const STEPS=[
+{t:'The slide',
+ what:'We have a faded slide (left) and a nicely stained target slide (right). We want the left one to look like the right one.',
+ mean:'Same kind of tissue, but the left one is pale and its purple/pink are slightly different shades. Squares A to E mark the five pixels we will follow. A is empty glass, B is a pure nucleus, E is pure cytoplasm, C and D are mixes.',
+ render(){const a=imgCanvas(SRC,1.65);markers(a,PLANT);const b=imgCanvas(TGT,1.05);
+  st.innerHTML=`<div class="flex"><div id="s1"></div><div id="s2"></div></div>`;st.querySelector('#s1').append(a);st.querySelector('#s1').insertAdjacentHTML('beforeend','<div class="lab">our slide (faded)</div>');st.querySelector('#s2').append(b);st.querySelector('#s2').insertAdjacentHTML('beforeend','<div class="lab">target slide</div>');
+  a.style.opacity=0;a.className='fade';requestAnimationFrame(()=>requestAnimationFrame(()=>a.style.opacity=1))},
+ table:()=>table([['R',t=>t.rgb[0]],['G',t=>t.rgb[1]],['B',t=>t.rgb[2]]],'Raw scanner numbers (0 to 255)')},
+{t:'Every pixel is 3 numbers',
+ what:'Zoom into pixel C. The scanner stores how much red, green and blue light came through. Divide by 255 to get I between 0 and 1.',
+ math:'I = value / 255     (1 = all light came through, 0 = none)',
+ mean:'I is "fraction of light that got through". C lets through a lot of blue but little green, which is why it looks purple. Notice there is no "purple" number: color is just these 3 numbers.',
+ render(){const t=tp('C'),p=PLANT[2];const cv=document.createElement('canvas');cv.width=900;cv.height=440;cv.style.width='100%';cv.style.maxWidth='900px';st.innerHTML='';st.append(cv);
+  const src=imgCanvas(SRC,1);const g=cv.getContext('2d');
+  tween(1800,k=>{g.clearRect(0,0,900,440);g.imageSmoothingEnabled=false;g.drawImage(src,10,10,W*1.3,H*1.3);
+   const bx=10+(p.x-12)*1.3,by=10+(p.y-12)*1.3;g.strokeStyle=css('--tx');g.lineWidth=2;g.strokeRect(bx,by,24*1.3,24*1.3);
+   const zx=440,zy=10,zs=lerp(30,400,k);g.globalAlpha=Math.min(1,k*2);g.drawImage(src,p.x-12,p.y-12,24,24,zx,zy,zs,zs);g.globalAlpha=1;
+   g.strokeStyle=css('--tx3');g.beginPath();g.moveTo(bx+31,by);g.lineTo(zx,zy);g.moveTo(bx+31,by+31);g.lineTo(zx,zy+zs);g.stroke();
+   if(k>.6){const a=(k-.6)/.4,cx=zx+zs/2,cy=zy+zs/2;g.strokeStyle='#fff';g.lineWidth=3;g.strokeRect(cx-zs/48,cy-zs/48,zs/24,zs/24);
+    const cols=['#E24B4A','#639922','#378ADD'];const bx0=40,by0=430;
+    t.rgb.forEach((v,c)=>{const h=v/255*120*a;g.fillStyle=cols[c];g.fillRect(bx0+c*110,by0-h,60,h);g.fillStyle=css('--tx');g.font='14px ui-monospace,monospace';g.fillText(`${'RGB'[c]}=${v}`,bx0+c*110,by0-h-24);g.fillText(`I=${(v/255).toFixed(2)}`,bx0+c*110,by0-h-6)})}})},
+ table:()=>table([['RGB',t=>t.rgb.join(', ')],['I = RGB/255',t=>vec(t.I)]])},
+{t:'RGB to optical density (OD)',
+ what:'For each channel compute OD = −log10(I). Watch every pixel of the slide move from "I space" (the cube) to "OD space".',
+ math:'OD = −log10(I)      I=1 → OD=0 (white),   I small → OD big (dark)',
+ mean:'OD = how much light the dye blocked. Why bother? In I space the pixels form a curved, squashed cloud. In OD space dyes simply add up: 2× the dye = 2× the OD, purple + pink = OD(purple) + OD(pink). So the cloud becomes straight lines fanning out from the origin. White pixels collapse to the origin (0,0,0).',
+ render(){const[cv,ctl]=make3D();st.innerHTML='';st.append(cv,ctl);run3D({tOD:0,label:'I space'},{tOD:1,label:'OD space'},2600)},
+ table:()=>table([['I',t=>vec(t.I)],['OD = −log10(I)',t=>vec(t.od)]])},
+{t:'Throw away the background',
+ what:`Remove every pixel whose OD length is below β = ${BETA}. Here that drops ${(100*(1-R.idx.length/N)).toFixed(0)}% of the slide.`,
+ math:'keep pixel if  |OD| = sqrt(OD_R² + OD_G² + OD_B²) ≥ 0.15',
+ mean:'Those pixels sit near the origin: almost no dye, mostly glass and noise. They cannot tell us anything about the dye colors, and their noise would confuse the next steps. Pixel A is dropped. It is not deleted from the image, just ignored while we learn the dyes.',
+ render(){const[cv,ctl]=make3D();st.innerHTML='';st.append(cv,ctl);run3D({tOD:1,bgFade:0,label:'OD space'},{tOD:1,bgFade:1,label:'OD space, background faded out'},1400)},
+ table:()=>table([['OD',t=>vec(t.od)],['|OD|',t=>f2(t.len)],['kept?',t=>t.kept?'yes':'<span style="color:var(--bad)">no</span>']])},
+{t:'SVD finds the flat sheet',
+ what:'Run SVD on all kept OD points. It returns 3 directions, sorted by how much the data spreads along them. Keep the top 2 (v1, v2): they span a plane.',
+ math:`singular values: ${R.sv.map(v=>v.toFixed(1)).join(', ')}     v1 = ${vec(R.v1)}   v2 = ${vec(R.v2)}`,
+ mean:'Every pixel is (some purple) + (some pink), so all points lie on one flat sheet through the origin. SVD finds that sheet. The 3rd singular value is tiny: almost nothing sticks out of the sheet. v1 and v2 are NOT the dyes, they are just two axes to describe the sheet. v1 points roughly through the middle of the cloud.',
+ render(){const[cv,ctl]=make3D();st.innerHTML='';st.append(cv,ctl);run3D({tOD:1,bgFade:1,plane:0,arrows:0,v3:1,label:'OD space'},{tOD:1,bgFade:1,plane:1,arrows:1,v3:1,label:'plane from v1 and v2'},1800)},
+ table:()=>`<div class="tblcap">How much the cloud spreads along each SVD direction</div><table><tr><th>direction</th><th>vector (R, G, B)</th><th>singular value</th><th>keep?</th></tr>${['v1','v2','v3'].map((n,k)=>`<tr><td>${n}</td><td class="mono">${vec([R.v1,R.v2,R.v3][k])}</td><td class="mono">${R.sv[k].toFixed(2)}</td><td>${k<2?'yes':'no, almost zero'}</td></tr>`).join('')}</table>`},
+{t:'Project every pixel onto the plane',
+ what:'For each pixel, measure how far it goes along v1 and along v2 (two dot products). Then it sits exactly on the plane.',
+ math:'x = OD · v1,   y = OD · v2      point on plane = x·v1 + y·v2',
+ mean:'Points barely move because they were already almost on the plane (that was the tiny 3rd singular value). What we gain: each pixel is now just 2 numbers (x, y) instead of 3. The tiny bit we threw away is noise.',
+ render(){const[cv,ctl]=make3D();st.innerHTML='';st.append(cv,ctl);run3D({tOD:1,bgFade:1,plane:1,arrows:1,tProj:0,label:'before projection'},{tOD:1,bgFade:1,plane:1,arrows:1,tProj:1,label:'on the plane'},2000)},
+ table:()=>table([['OD',t=>vec(t.od)],['x (along v1)',t=>t.kept?f3(t.x):'-'],['y (along v2)',t=>t.kept?f3(t.y):'-']])},
+{t:'Lay the plane flat and shrink to length 1',
+ what:'Look at the plane from straight above (now it is a normal 2D picture). Then scale every point so its distance from the origin is 1.',
+ math:'(x, y)  →  (x, y) / sqrt(x² + y²)',
+ mean:'Distance from the origin = how dark the pixel is (how much dye in total). Direction = which dye mix it is. We only care about the mix, so we throw away darkness. A light nucleus and a dark nucleus now land on the same spot of the arc.',
+ render(){const cv=make2D();st.innerHTML='';st.append(cv);run2D({tNorm:0},{tNorm:1},2200)},
+ table:()=>table([['(x, y)',t=>t.kept?`(${f3(t.x)}, ${f3(t.y)})`:'-'],['length',t=>t.kept?f3(Math.hypot(t.x,t.y)):'-'],['unit (x, y)',t=>t.kept?`(${f3(t.ux)}, ${f3(t.uy)})`:'-']])},
+{t:'Each pixel becomes one angle',
+ what:'Measure the angle of every point from the v1 axis, and count how many pixels fall at each angle (histogram).',
+ math:'angle = atan2(y, x)',
+ mean:'One number per pixel now tells us its purple-to-pink mix. Pure nuclei sit at one end of the angles, pure cytoplasm at the other end, mixes in between. The histogram shows two bumps (lots of nuclei, lots of cytoplasm) but we do NOT want the bumps.',
+ render(){const cv=make2D();st.innerHTML='';st.append(cv);run2D({tNorm:1,hist:0,angLines:1},{tNorm:1,hist:1,angLines:1},2200)},
+ table:()=>table([['angle',t=>t.kept?t.ang.toFixed(1)+'°':'-']])},
+{t:'Take the two edges (1st and 99th percentile)',
+ what:`Find the angle that only 1% of pixels are below (${(R.aMin*DEG).toFixed(1)}°) and the one only 1% are above (${(R.aMax*DEG).toFixed(1)}°).`,
+ math:'angle_min = 1st percentile,   angle_max = 99th percentile   (α = 1)',
+ mean:'Every pixel is a mix with no negative amounts, so it must lie BETWEEN the two pure dyes. The pure dyes are therefore the edges of the fan, not the bumps (a bump is just "where most pixels are", which includes mixes). We use 1%/99% instead of the exact min/max so one noisy pixel cannot drag the edge.',
+ render(){const cv=make2D();st.innerHTML='';st.append(cv);run2D({tNorm:1,hist:1,angLines:1,rays:0},{tNorm:1,hist:1,angLines:1,rays:1},1400)},
+ table:()=>`<div class="tblcap">The two edges</div><table><tr><th></th><th>angle</th><th>closest tracked pixel</th></tr><tr><td>99th percentile</td><td class="mono">${(R.aMax*DEG).toFixed(1)}°</td><td>B (${tp('B').ang.toFixed(1)}°)</td></tr><tr><td>1st percentile</td><td class="mono">${(R.aMin*DEG).toFixed(1)}°</td><td>E (${tp('E').ang.toFixed(1)}°)</td></tr></table>`},
+{t:'Turn the two angles back into 3D: the stain vectors V',
+ what:'Rebuild a 3D direction from each angle and put them side by side as the 2 columns of V. The one with more red absorption is hematoxylin (purple).',
+ math:'stain = cos(angle)·v1 + sin(angle)·v2',
+ mean:'V is this slide\'s own dye recipe: how much red, green and blue one unit of each dye blocks. Purple blocks red and green; pink blocks mostly green. The arrows run right along the two edges of the cloud.',
+ render(){const[cv,ctl]=make3D();st.innerHTML='';st.append(cv,ctl);run3D({tOD:1,bgFade:1,plane:1,arrows:0,stains:0,label:'stain vectors'},{tOD:1,bgFade:1,plane:.6,arrows:0,stains:1,label:'stain vectors'},1600)},
+ table:()=>`<div class="tblcap">V: one column per dye</div><table><tr><th></th><th>purple (H) <span class="sw" style="background:${rgbs(od2rgb(R.vH))}"></span></th><th>pink (E) <span class="sw" style="background:${rgbs(od2rgb(R.vE))}"></span></th><th>true value used to make the slide</th></tr>${[0,1,2].map(c=>`<tr><td>${'RGB'[c]}</td><td class="mono">${f2(R.vH[c])}</td><td class="mono">${f2(R.vE[c])}</td><td class="mono">${f2(TRUE_H[c])} / ${f2(TRUE_E[c])}</td></tr>`).join('')}</table>`},
+{t:'Split every pixel into stain amounts',
+ what:'For each pixel solve OD = V × (h, e) for the two amounts h and e (least squares). Doing it for every pixel gives two images: one per dye.',
+ math:`check C: ${f2(tp('C').c[0])} × ${vec(R.vH)} + ${f2(tp('C').c[1])} × ${vec(R.vE)} ≈ ${vec(tp('C').od)}`,
+ mean:'This is the core separation. The left image splits into "only the purple dye" (nuclei) and "only the pink dye" (cytoplasm). The numbers h, e describe the tissue, not the lab: the lab-specific colors are now stored in V.',
+ render(){const a=imgCanvas(SRC,.92),b=imgCanvas(ONLYH,.92,'fade'),c=imgCanvas(ONLYE,.92,'fade');markers(a,PLANT);
+  st.innerHTML='<div class="flex"><div id="m0"></div><div id="m1"></div><div id="m2"></div></div>';
+  st.querySelector('#m0').append(a);st.querySelector('#m0').insertAdjacentHTML('beforeend','<div class="lab">original</div>');
+  st.querySelector('#m1').append(b);st.querySelector('#m1').insertAdjacentHTML('beforeend','<div class="lab">purple dye only (h)</div>');
+  st.querySelector('#m2').append(c);st.querySelector('#m2').insertAdjacentHTML('beforeend','<div class="lab">pink dye only (e)</div>');
+  [b,c].forEach(x=>{x.style.opacity=0;x.style.transform='translateX(-160px)'});setTimeout(()=>[b,c].forEach((x,k)=>{x.style.transitionDelay=k*.3+'s';x.style.opacity=1;x.style.transform='none'}),100)},
+ table:()=>table([['OD',t=>vec(t.od)],['h (purple)',t=>f2(t.c[0])],['e (pink)',t=>f2(t.c[1])]])},
+{t:'Do steps 3 to 11 on the target slide',
+ what:'Run exactly the same steps on the target slide. Keep its stain vectors V_t and the 99th percentile of each amount.',
+ math:`target V_t: purple ${vec(T.vH)}, pink ${vec(T.vE)}     target 99th pct: h ${f2(T.maxC[0])}, e ${f2(T.maxC[1])}`,
+ mean:'These are the "standard" we copy: the target\'s purple, the target\'s pink, and how strong its staining is. Our slide\'s 99th percentiles are only h '+f2(R.maxC[0])+', e '+f2(R.maxC[1])+' because it is faded.',
+ render(){const b=imgCanvas(TGT,1.6);st.innerHTML=`<div class="flex"><div id="t1"></div><div style="padding-top:20px"><div style="display:flex;gap:18px">${[['purple V_t',T.vH],['pink V_t',T.vE]].map(([l,v])=>`<div style="text-align:center"><span class="sw" style="width:60px;height:60px;background:${rgbs(od2rgb(v))}"></span><div class="lab">${l}</div><div class="lab mono">${vec(v)}</div></div>`).join('')}</div><div style="display:flex;gap:18px;margin-top:20px">${[['our purple V',R.vH],['our pink V',R.vE]].map(([l,v])=>`<div style="text-align:center"><span class="sw" style="width:60px;height:60px;background:${rgbs(od2rgb(v))}"></span><div class="lab">${l}</div><div class="lab mono">${vec(v)}</div></div>`).join('')}</div></div></div>`;
+  st.querySelector('#t1').append(b);st.querySelector('#t1').insertAdjacentHTML('beforeend','<div class="lab">target slide</div>')},
+ table:()=>`<div class="tblcap">Strongest staining (99th percentile)</div><table><tr><th></th><th>purple h</th><th>pink e</th></tr><tr><td>our slide</td><td class="mono">${f2(R.maxC[0])}</td><td class="mono">${f2(R.maxC[1])}</td></tr><tr><td>target</td><td class="mono">${f2(T.maxC[0])}</td><td class="mono">${f2(T.maxC[1])}</td></tr><tr><td>multiply ours by</td><td class="mono">${f2(SCL[0])}</td><td class="mono">${f2(SCL[1])}</td></tr></table>`},
+{t:'Fix the fading: stretch the amounts',
+ what:`Multiply every purple amount by ${f2(SCL[0])} and every pink amount by ${f2(SCL[1])}, so our 99th percentile lands on the target's.`,
+ math:'h_new = h × (target_99 / ours_99),   e_new = e × (target_99 / ours_99)',
+ mean:'Watch the histograms stretch until the red line (our strongest staining) meets the green line (target). Ratios between pixels stay the same; the whole slide just becomes as strongly stained as the target.',
+ render(){const[cv,draw]=amountHist(0);st.innerHTML='';st.append(cv);tween(2200,t=>draw(t))},
+ table:()=>table([['h',t=>f2(t.c[0])],['e',t=>f2(t.c[1])],['h new',t=>f2(t.cs[0])],['e new',t=>f2(t.cs[1])]])},
+{t:'Repaint with the target colors',
+ what:'For each pixel: new OD = V_t × (h_new, e_new), then RGB = 255 × 10^(−OD). Drag the slider to wipe between before and after.',
+ math:`pixel C: ${f2(tp('C').cs[0])} × ${vec(T.vH)} + ${f2(tp('C').cs[1])} × ${vec(T.vE)} → RGB ${tp('C').out.join(', ')}`,
+ mean:'Our tissue amounts, painted with the target\'s dyes at the target\'s strength. This is the normalized image. Glass stays white because its amounts are about 0.',
+ render(){st.innerHTML=`<div class="flex"><div><canvas id="wipe" width="${W}" height="${H}" style="width:${W*1.6}px"></canvas><div class="ctrl"><span>before</span><input type="range" id="wr" min="0" max="${W}" value="0" step="1"><span>after</span></div></div><div id="tt"></div></div>`;
+  const tc=imgCanvas(TGT,1);st.querySelector('#tt').append(tc);st.querySelector('#tt').insertAdjacentHTML('beforeend','<div class="lab">target, for comparison</div>');
+  const wc=st.querySelector('#wipe'),g=wc.getContext('2d'),A=imgCanvas(SRC,1),B=imgCanvas(OUT,1);markers(A,PLANT);markers(B,PLANT);
+  const draw=x=>{g.drawImage(A,0,0);g.drawImage(B,0,0,x,H,0,0,x,H);g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke()};
+  const r=st.querySelector('#wr');r.oninput=()=>draw(+r.value);tween(2200,t=>{r.value=Math.round(t*W);draw(t*W)})},
+ table:()=>table([['before RGB',t=>t.rgb.join(', ')],['after RGB',t=>t.out.join(', ')],['after',t=>`<span class="sw" style="background:${rgbs(t.out)}"></span>`]])},
+{t:'The whole pipeline',
+ what:'Recap of what each matrix is and where it comes from.',
+ mean:'The key trick: V holds the lab-specific stuff (dye colors), the amounts hold the biology. Separate them, fix the amounts\' strength, and swap V for the target\'s.',
+ render(){const th=(d,l)=>{const c=imgCanvas(d,.42);return `<div class="st">${c.outerHTML}<div>${l}</div></div>`};
+  st.innerHTML=`<div class="flow">${[[SRC,'RGB slide'],'OD = −log10(I)','drop |OD| < 0.15','SVD → plane (v1, v2)','project, normalize','angles → 1st/99th pct','V (this slide\'s dyes)',[ONLYH,'amounts h'],[ONLYE,'amounts e'],'scale to target 99th pct','V_t × amounts → RGB',[OUT,'normalized slide']].map(x=>Array.isArray(x)?`<div class="st" data-img="${x[1]}">${x[1]}</div>`:`<div class="st">${x}</div>`).join('<span class="ar">&rarr;</span>')}</div>`;
+  st.querySelectorAll('[data-img]').forEach(el=>{const map={'RGB slide':SRC,'amounts h':ONLYH,'amounts e':ONLYE,'normalized slide':OUT};const c=imgCanvas(map[el.dataset.img],.38);el.prepend(c)})},
+ table:()=>`<div class="tblcap">Every matrix in one place</div><table style="max-width:820px"><tr><th>matrix</th><th>size</th><th>what it is</th></tr>
+ <tr><td>RGB</td><td>N × 3</td><td>what the scanner saw (lab-dependent)</td></tr>
+ <tr><td>OD</td><td>N × 3</td><td>light blocked per channel; dyes add up linearly here</td></tr>
+ <tr><td>v1, v2</td><td>3 each</td><td>axes of the flat sheet the pixels lie on (from SVD), not the dyes</td></tr>
+ <tr><td>angles</td><td>N</td><td>each pixel's purple-to-pink mix</td></tr>
+ <tr><td>V</td><td>3 × 2</td><td>this slide's dye colors (from the 1st/99th pct angles)</td></tr>
+ <tr><td>amounts (h, e)</td><td>N × 2</td><td>how much of each dye per pixel = the biology</td></tr>
+ <tr><td>scaled amounts</td><td>N × 2</td><td>same, stretched to the target's strength</td></tr>
+ <tr><td>V_t</td><td>3 × 2</td><td>target's dye colors</td></tr>
+ <tr><td>new RGB</td><td>N × 3</td><td>normalized image = V_t × scaled amounts, back to RGB</td></tr></table>`}
+];
+
+// ---------- nav ----------
+let cur=0;const dots=document.getElementById('dots');
+dots.innerHTML=STEPS.map((s,k)=>`<div class="dot" title="${k+1}. ${s.t}"></div>`).join('');
+[...dots.children].forEach((d,k)=>d.onclick=()=>go(k));
+function go(k){cur=(k+STEPS.length)%STEPS.length;const s=STEPS[cur];if(anim){cancelAnimationFrame(anim);anim=null}
+ document.getElementById('stepno').textContent=`Step ${cur+1} of ${STEPS.length}`;document.getElementById('title').textContent=s.t;
+ document.getElementById('what').textContent=s.what;document.getElementById('mean').textContent=s.mean;document.getElementById('math').textContent=s.math||'';
+ document.getElementById('math').style.display=s.math?'block':'none';
+ V3.cv=null;s.render();document.getElementById('table').innerHTML=s.table?s.table():'';
+ [...dots.children].forEach((d,i)=>d.classList.toggle('cur',i==cur));document.getElementById('next').innerHTML=cur==STEPS.length-1?'Start over':'Next &rarr;'}
+document.getElementById('next').onclick=()=>go(cur+1);
+document.getElementById('prev').onclick=()=>go(cur-1);
+document.getElementById('replay').onclick=()=>go(cur);
+document.addEventListener('keydown',e=>{if(e.target.tagName=='INPUT')return;if(e.key=='ArrowRight')go(cur+1);if(e.key=='ArrowLeft')go(cur-1)});
+go(0);
+</script>
+</body>
+</html>

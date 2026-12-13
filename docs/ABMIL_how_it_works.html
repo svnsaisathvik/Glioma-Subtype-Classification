@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How ABMIL works</title>
+<style>
+:root{
+  --bg:#f6f4f1; --surface:#ffffff; --ink:#1d1b19; --muted:#6b655f; --line:#ddd7d0;
+  --accent:#d9480f; --accent-soft:#fde7dc; --blue:#2f6fdd; --green:#2b8a3e; --red:#c92a2a;
+  --track:#e9e4de;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#161513; --surface:#201f1c; --ink:#f1ede8; --muted:#a39c94; --line:#37342f;
+    --accent:#ff8a4c; --accent-soft:#3a2418; --blue:#6aa0ff; --green:#5fd07a; --red:#ff7b7b;
+    --track:#35322d;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161513; --surface:#201f1c; --ink:#f1ede8; --muted:#a39c94; --line:#37342f;
+  --accent:#ff8a4c; --accent-soft:#3a2418; --blue:#6aa0ff; --green:#5fd07a; --red:#ff7b7b;
+  --track:#35322d;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;min-height:100vh}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:14px 24px 6px}
+header h1{font-size:20px;margin:0;font-weight:650;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:13px}
+#counter{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px;white-space:nowrap}
+
+#wrap{position:relative;margin:0 16px;overflow:hidden;flex:0 0 auto}
+#inner{position:absolute;top:0;width:1180px;height:570px;transform-origin:0 0}
+
+.el{position:absolute;opacity:0;transform:translateY(8px);transition:opacity .5s ease,transform .5s ease;pointer-events:none}
+.el.on{opacity:1;transform:none;transition-delay:var(--d,0ms)}
+.el.on.dim{opacity:.3}
+.el.strip{transform:scaleX(.25);transform-origin:left center}
+.el.strip.on{transform:none}
+canvas{display:block}
+canvas.px{image-rendering:pixelated}
+
+.hdr{font-size:13px;font-weight:650;line-height:1.25;color:var(--ink)}
+.hdr small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
+.hdr.new{color:var(--accent)}
+.badge{display:none;margin-left:4px;padding:1px 6px;border-radius:9px;font-size:10.5px;font-weight:650;vertical-align:middle}
+#inner[data-step="8"] .badge{display:inline-block}
+.badge.frozen{background:color-mix(in srgb,var(--blue) 18%,transparent);color:var(--blue)}
+.badge.train{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green)}
+
+.patch{width:48px;height:48px;border-radius:4px;box-shadow:0 0 0 1px var(--line);transition:opacity .6s ease,transform .9s cubic-bezier(.2,.8,.2,1)}
+.patch canvas{width:48px;height:48px;border-radius:4px}
+.patch .n,.rown{position:absolute;left:-16px;top:16px;font-size:11px;color:var(--muted);width:14px;text-align:right}
+.strip canvas{box-shadow:0 0 0 1px var(--line);border-radius:2px}
+.el.new canvas{box-shadow:0 0 0 2px var(--accent)}
+.pill{background:var(--surface);border:1px solid var(--line);border-radius:12px;font-size:13px;font-variant-numeric:tabular-nums;text-align:center;line-height:22px;height:24px;width:60px}
+.track{height:14px;border-radius:7px;background:var(--track);width:96px}
+.fill{height:100%;border-radius:7px;background:var(--accent);width:0;transition:width .9s ease .2s}
+.pct{font-size:13px;font-variant-numeric:tabular-nums;width:44px}
+.box{background:var(--surface);border:1.5px solid var(--ink);border-radius:8px;text-align:center;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:2px;flex-wrap:wrap}
+.vline{width:2px;background:var(--muted)}
+.vline::after{content:"";position:absolute;left:-4px;bottom:-1px;border:5px solid transparent;border-top:7px solid var(--muted);border-bottom:0}
+.note{font-size:12px;color:var(--muted);line-height:1.35}
+.formula{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;font-weight:600}
+.prow{display:flex;align-items:center;gap:8px;font-size:12.5px;width:240px}
+.prow .lab{width:122px;white-space:nowrap}
+.prow .track{width:62px}
+.prow .fill.cls{background:var(--blue)}
+.prow.win .lab{font-weight:700}
+.prow.win .fill.cls{background:var(--accent)}
+.chip{background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:6px 10px;font-size:13px;font-weight:650}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45}
+.back{height:8px;border-radius:4px;background:repeating-linear-gradient(90deg,var(--red) 0 14px,transparent 14px 24px);animation:march 1s linear infinite}
+.back::before{content:"";position:absolute;left:-12px;top:-5px;border:9px solid transparent;border-right:12px solid var(--red);border-left:0}
+@keyframes march{to{background-position:-24px 0}}
+.fly{position:absolute;left:0;top:0;transform-origin:0 0;transition:none;opacity:0;pointer-events:none}
+.fly canvas{box-shadow:0 0 0 1px var(--line);border-radius:2px}
+
+#caption{margin:10px 24px 0;padding:14px 20px;background:var(--surface);border:1px solid var(--line);border-radius:12px;flex:0 0 auto}
+#caption h2{margin:0 0 6px;font-size:22px;font-weight:650}
+#caption p{margin:0;font-size:17px;line-height:1.5}
+#caption code{display:block;margin-top:10px;padding:8px 12px;background:var(--bg);border-radius:8px;font-size:14px;font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--ink);white-space:pre-wrap}
+#caption .warn{margin-top:8px;font-size:14px;color:var(--muted)}
+nav{display:flex;align-items:center;justify-content:center;gap:14px;padding:12px 24px 16px;flex-wrap:wrap}
+button{font:inherit;font-size:15px;padding:8px 18px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+#dots{display:flex;gap:7px}
+#dots i{width:11px;height:11px;border-radius:50%;background:var(--track);cursor:pointer;display:block}
+#dots i.done{background:var(--muted)}
+#dots i.cur{background:var(--accent);transform:scale(1.3)}
+.foot{text-align:center;color:var(--muted);font-size:12px;padding:0 24px 12px}
+@media (prefers-reduced-motion: reduce){.el,.patch,.fill{transition-duration:.01s !important;transition-delay:0s !important}.back{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>How ABMIL works</h1><span class="sub">Attention-based multiple instance learning · TCGA glioma subtype pipeline</span></div>
+  <div id="counter"></div>
+</header>
+
+<div id="wrap"><div id="inner" data-step="0"></div></div>
+
+<section id="caption"><h2></h2><p></p><code></code><div class="warn"></div></section>
+
+<nav>
+  <button id="prev">← Back</button>
+  <div id="dots"></div>
+  <button id="next" class="primary">Next →</button>
+  <button id="auto">▶ Auto-play</button>
+</nav>
+<div class="foot">Use ← → or Space to move through the steps. Patch images and numbers are illustrative (8 patches); the layer sizes are the real ones used in our ABMIL.</div>
+
+<script>
+"use strict";
+/* ---------- toy data ---------- */
+const N = 8;
+const PATCHES = [
+  {type:"sparse",   score: 0.3, cell:[1,3]},
+  {type:"tumor",    score: 2.2, cell:[4,4]},
+  {type:"fat",      score:-1.4, cell:[6,7]},
+  {type:"tumor",    score: 1.5, cell:[3,9]},
+  {type:"necrosis", score:-0.6, cell:[1,10]},
+  {type:"sparse",   score: 0.1, cell:[5,12]},
+  {type:"tumor",    score: 2.8, cell:[3,13]},
+  {type:"mixed",    score: 0.6, cell:[4,15]},
+];
+const LOGITS = [2.1, 0.2, -0.4];
+const CLASSES = ["Glioblastoma","Astrocytoma","Oligodendroglioma"];
+const softmax = a => { const m=Math.max(...a), e=a.map(v=>Math.exp(v-m)), s=e.reduce((x,y)=>x+y,0); return e.map(v=>v/s); };
+const ALPHA = softmax(PATCHES.map(p=>p.score));
+const PROBS = softmax(LOGITS);
+
+function rng(seed){ return function(){ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* class "fingerprints" so similar patches get similar vectors */
+function baseVec(type,n,seed){
+  const r=rng(seed+({tumor:1,sparse:2,fat:3,necrosis:4,mixed:5}[type]*101));
+  return Array.from({length:n},()=>r()*2-1);
+}
+function vecFor(i,n,seed){
+  const t=PATCHES[i].type, r=rng(seed*7+i*13);
+  const base=baseVec(t==="mixed"?"tumor":t,n,seed);
+  return base.map(v=>clamp(v*0.8+(r()*2-1)*0.45,-1,1));
+}
+const FEAT = PATCHES.map((_,i)=>vecFor(i,40,11));
+const PROJ = PATCHES.map((_,i)=>vecFor(i,14,23));
+const Z = Array.from({length:14},(_,k)=>PROJ.reduce((s,p,i)=>s+ALPHA[i]*p[k],0));
+
+/* ---------- drawing ---------- */
+function divColor(v){            // blue - light - orange
+  const t=(clamp(v,-1,1)+1)/2, a=[59,111,182], m=[245,245,245], b=[224,122,47];
+  const [c1,c2,u]=t<.5?[a,m,t*2]:[m,b,(t-.5)*2];
+  return `rgb(${c1.map((x,i)=>Math.round(x+(c2[i]-x)*u)).join(",")})`;
+}
+function strip(vals,cssW,cssH,cls){
+  const c=document.createElement("canvas"); c.width=vals.length*8; c.height=16; c.className="px";
+  c.style.width=cssW+"px"; c.style.height=cssH+"px";
+  const g=c.getContext("2d"); vals.forEach((v,i)=>{ g.fillStyle=divColor(v); g.fillRect(i*8,0,8,16); });
+  return c;
+}
+function drawPatch(type,seed){
+  const S=96, c=document.createElement("canvas"); c.width=c.height=S;
+  const g=c.getContext("2d"), r=rng(seed*31+7);
+  const bg={tumor:"#e7a3c6",sparse:"#f1bdd3",fat:"#fbf4f7",necrosis:"#dccbd3",mixed:"#eeb0cd"}[type];
+  g.fillStyle=bg; g.fillRect(0,0,S,S);
+  const nuc=(n,rmin,rmax,col,x0=0,x1=S)=>{ for(let k=0;k<n;k++){ g.fillStyle=col; g.beginPath(); g.ellipse(x0+r()*(x1-x0),r()*S,rmin+r()*(rmax-rmin),(rmin+r()*(rmax-rmin))*.8,r()*3,0,6.3); g.fill(); } };
+  if(type==="tumor"){ nuc(70,2.5,5,"#5a2a86"); nuc(25,2,3.5,"#7b3fa3"); }
+  else if(type==="sparse"){ nuc(14,2.5,4.5,"#6a3a92"); g.strokeStyle="#e08fb6"; g.lineWidth=2; for(let k=0;k<7;k++){g.beginPath();g.moveTo(r()*S,r()*S);g.lineTo(r()*S,r()*S);g.stroke();} }
+  else if(type==="fat"){ g.strokeStyle="#e9a9c6"; g.lineWidth=2; for(let k=0;k<14;k++){ g.beginPath(); g.ellipse(r()*S,r()*S,10+r()*10,8+r()*8,r()*3,0,6.3); g.stroke(); } nuc(3,2,3,"#7b4aa0"); }
+  else if(type==="necrosis"){ nuc(10,1.5,3,"#a58fb4"); g.fillStyle="rgba(255,255,255,.35)"; for(let k=0;k<6;k++) g.fillRect(r()*S,r()*S,10+r()*20,6+r()*10); }
+  else { nuc(45,2.5,5,"#5a2a86",0,S*0.55); nuc(8,2.5,4,"#6a3a92",S*0.55,S); }
+  return c;
+}
+
+/* slide */
+const SW=192, SH=432, CELL=24;
+const ELL=[[96,100,70,62],[96,210,84,80],[96,320,80,66],[96,392,60,36]];
+const inTissue=(x,y)=>ELL.some(([cx,cy,rx,ry])=>((x-cx)/rx)**2+((y-cy)/ry)**2<=1);
+function drawSlide(){
+  const c=document.createElement("canvas"); c.width=SW*2; c.height=SH*2; c.style.width=SW+"px"; c.style.height=SH+"px";
+  const g=c.getContext("2d"); g.scale(2,2); const r=rng(5);
+  g.fillStyle="#fbf8fa"; g.fillRect(0,0,SW,SH);
+  g.fillStyle="#efb6d0"; ELL.forEach(([cx,cy,rx,ry])=>{ g.beginPath(); g.ellipse(cx,cy,rx,ry,0,0,6.3); g.fill(); });
+  g.save(); g.beginPath(); ELL.forEach(([cx,cy,rx,ry])=>{ g.moveTo(cx+rx,cy); g.ellipse(cx,cy,rx,ry,0,0,6.3); }); g.clip();
+  for(let k=0;k<900;k++){ const x=r()*SW,y=r()*SH; g.fillStyle=r()<.5?"rgba(120,60,150,.55)":"rgba(225,140,185,.5)"; g.fillRect(x,y,2+r()*2,2+r()*2); }
+  [[108,108],[84,228],[84,324]].forEach(([cx,cy])=>{ for(let k=0;k<260;k++){ const a=r()*6.28,d=Math.abs(r()+r()-1)*38; g.fillStyle="rgba(85,35,130,.75)"; g.fillRect(cx+Math.cos(a)*d,cy+Math.sin(a)*d,2.5,2.5);} });
+  g.restore();
+  return c;
+}
+const heatColor=t=>`hsl(${Math.round(55-55*t)} 95% ${Math.round(62-14*t)}%)`;   // pale yellow -> red
+function drawOverlay(c,mode){
+  const g=c.getContext("2d"); g.setTransform(2,0,0,2,0,0); g.clearRect(0,0,SW,SH);
+  if(mode==="none") return;
+  if(mode==="grid"||mode==="heat"){
+    g.strokeStyle=mode==="heat"?"rgba(255,255,255,.0)":"rgba(255,255,255,.75)"; g.lineWidth=1;
+    for(let cx=0;cx<SW/CELL;cx++) for(let cy=0;cy<SH/CELL;cy++){
+      if(inTissue(cx*CELL+CELL/2,cy*CELL+CELL/2)) g.strokeRect(cx*CELL+.5,cy*CELL+.5,CELL-1,CELL-1);
+    }
+  }
+  const max=Math.max(...ALPHA);
+  PATCHES.forEach((p,i)=>{
+    const x=p.cell[0]*CELL,y=p.cell[1]*CELL;
+    if(mode==="heat"){
+      const t=ALPHA[i]/max, gr=g.createRadialGradient(x+12,y+12,2,x+12,y+12,46);
+      gr.addColorStop(0,`rgba(255,40,20,${.75*t})`); gr.addColorStop(1,"rgba(255,40,20,0)");
+      g.fillStyle=gr; g.fillRect(x-40,y-40,104,104);
+    }
+  });
+  PATCHES.forEach((p,i)=>{
+    const x=p.cell[0]*CELL,y=p.cell[1]*CELL, t=ALPHA[i]/max;
+    if(mode==="heat"){ g.fillStyle=heatColor(t); g.globalAlpha=.8; g.fillRect(x,y,CELL,CELL); g.globalAlpha=1; }
+    g.strokeStyle=mode==="heat"?"#1d1b19":"#ffffff"; g.lineWidth=2; g.strokeRect(x+1,y+1,CELL-2,CELL-2);
+    g.fillStyle=mode==="heat"?"#1d1b19":"#ffffff"; g.font="bold 11px system-ui"; g.textAlign="center"; g.textBaseline="middle";
+    if(mode!=="none"){ g.shadowColor="rgba(0,0,0,.5)"; g.shadowBlur=mode==="heat"?0:3; g.fillText(String(i+1),x+12,y+13); g.shadowBlur=0; }
+  });
+}
+
+/* ---------- build the stage ---------- */
+const inner=document.getElementById("inner");
+const els=[];
+function mk(html,x,y,from,opts={}){
+  const d=document.createElement("div"); d.className="el "+(opts.cls||"");
+  if(typeof html==="string") d.innerHTML=html; else if(html) d.appendChild(html);
+  d.style.left=x+"px"; d.style.top=y+"px"; if(opts.w) d.style.width=opts.w+"px"; if(opts.h) d.style.height=opts.h+"px";
+  if(opts.delay!=null) d.dataset.delay=opts.delay;
+  d._from=from; d._until=opts.until==null?99:opts.until; d._row=opts.row;
+  inner.appendChild(d); els.push(d); return d;
+}
+const ROW0=52, ROWH=56, rowY=i=>ROW0+i*ROWH;
+
+/* column headers */
+mk('Whole slide<small>one label for all of it</small>',0,2,0,{cls:"hdr",w:192});
+mk('Patches<small>the “bag”</small>',228,2,1,{cls:"hdr",w:80});
+mk('Virchow2 features<small>2560 numbers <span class="badge frozen">frozen</span></small>',318,2,2,{cls:"hdr",w:190});
+mk('Projection<small>512 numbers <span class="badge train">trained</span></small>',520,2,3,{cls:"hdr",w:130});
+mk('Score a<small>per patch <span class="badge train">trained</span></small>',660,2,4,{cls:"hdr",w:90});
+mk('Attention α<small>sums to 100%</small>',760,2,5,{cls:"hdr",w:150});
+mk('Slide level<small>one answer per slide</small>',940,2,6,{cls:"hdr",w:240});
+
+/* slide + overlay */
+const slideBox=document.createElement("div"); slideBox.style.cssText=`position:relative;width:${SW}px;height:${SH}px;box-shadow:0 0 0 1px var(--line);border-radius:6px;overflow:hidden`;
+slideBox.appendChild(drawSlide());
+const ov=document.createElement("canvas"); ov.width=SW*2; ov.height=SH*2; ov.style.cssText=`position:absolute;left:0;top:0;width:${SW}px;height:${SH}px`;
+slideBox.appendChild(ov);
+mk(slideBox,0,ROW0,0);
+mk('A real slide has thousands of patches; this toy bag has 8.',0,ROW0+SH+4,1,{cls:"note",w:200});
+
+/* patches (fly out of the slide into a column) */
+const patchEls=PATCHES.map((p,i)=>{
+  const wrap=document.createElement("div"); wrap.appendChild(drawPatch(p.type,i+1));
+  const n=document.createElement("span"); n.className="n"; n.textContent=i+1; wrap.appendChild(n);
+  const e=mk(wrap,0,0,1,{cls:"patch",row:i,delay:i*80});
+  e.style.left="0"; e.style.top="0";
+  return e;
+});
+function placePatches(step){
+  patchEls.forEach((e,i)=>{
+    if(step>=1) e.style.transform=`translate(228px,${rowY(i)}px)`;
+    else e.style.transform=`translate(${PATCHES[i].cell[0]*CELL}px,${ROW0+PATCHES[i].cell[1]*CELL}px) scale(.5)`;
+  });
+}
+
+/* feature, projection, score, weight, per-row */
+PATCHES.forEach((p,i)=>{
+  const y=rowY(i);
+  mk(strip(FEAT[i],150,20),318,y+14,2,{cls:"strip",row:i,delay:i*70});
+  mk(strip(PROJ[i],98,20),520,y+14,3,{cls:"strip",row:i,delay:i*70});
+  mk(`<div class="pill">${p.score.toFixed(1)}</div>`,668,y+12,4,{row:i,delay:i*70});
+  const bar=mk(`<div class="track"><div class="fill"></div></div>`,760,y+17,5,{row:i,delay:i*70});
+  bar._fill=bar.querySelector(".fill"); bar._w=Math.max(3,ALPHA[i]/Math.max(...ALPHA)*100);
+  mk(`<div class="pct">${(ALPHA[i]*100).toFixed(0)}%</div>`,864,y+16,5,{row:i,delay:i*70});
+});
+mk('Each patch is scored on its own, so a patch never looks at its neighbours.',668,ROW0+8*ROWH-6,4,{cls:"note",w:230,until:4});
+mk('Weights add up to 100%. Dull patches (fat, necrosis) get almost nothing.',668,ROW0+8*ROWH-6,5,{cls:"note",w:240,until:5});
+
+/* pooling */
+const zEl=mk(strip(Z,220,30),940,ROW0+28,6,{cls:"strip",delay:900});
+mk('<span class="formula">z = Σ αᵢ · hᵢ</span>',940,ROW0+2,6);
+mk('512 numbers for the whole slide, however many patches it had.',940,ROW0+66,6,{cls:"note",w:240,delay:900});
+/* flyers (clones of the projection strips that travel into z) */
+const flyers=PATCHES.map((p,i)=>{ const f=document.createElement("div"); f.className="fly"; f.appendChild(strip(PROJ[i],98,20)); inner.appendChild(f); return f; });
+function runFly(){
+  flyers.forEach((f,i)=>{
+    f.style.transition="none"; f.style.transform=`translate(520px,${rowY(i)+14}px)`; f.style.opacity=String(.35+ALPHA[i]*1.4);
+    void f.offsetWidth;
+    f.style.transition=`transform .9s ease ${i*60}ms, opacity .6s ease ${650+i*50}ms`;
+    f.style.transform=`translate(940px,${ROW0+28}px) scale(2.2,1.5)`; f.style.opacity="0";
+  });
+}
+function hideFly(){ flyers.forEach(f=>{ f.style.transition="none"; f.style.opacity="0"; }); }
+
+/* classifier */
+mk('<div class="vline" style="height:20px;position:relative"></div>',1049,ROW0+110,7);
+mk('Linear 512 → 3 + softmax <span class="badge train">trained</span>',940,ROW0+134,7,{cls:"box",w:240,h:40});
+mk('<div class="vline" style="height:20px;position:relative"></div>',1049,ROW0+176,7);
+CLASSES.forEach((c,k)=>{
+  const win=k===0;
+  mk(`<div class="prow ${win?"win":""}"><span class="lab">${c}</span><div class="track"><div class="fill cls"></div></div><span>${(PROBS[k]*100).toFixed(0)}%</span></div>`,940,ROW0+206+k*28,7,{row:k,delay:200+k*120,cls:"prob"});
+});
+mk(`<span class="chip">Prediction: Glioblastoma</span>`,940,ROW0+298,7,{delay:700});
+
+/* training (step 8) */
+mk(`<div class="card"><b>True slide label:</b> Glioblastoma<br><b>Loss</b> = how far the 3 probabilities are from that label (class-weighted cross-entropy)</div>`,940,ROW0+340,8,{w:240,until:8});
+const back=mk('<div class="back" style="width:850px;position:relative"></div>',318,ROW0+8*ROWH+14,8,{until:8});
+mk('Gradients flow backwards and nudge the trained parts. Virchow2 is never changed.',318,ROW0+8*ROWH+30,8,{cls:"note",w:700,until:8});
+
+/* result (step 9) */
+mk(`<div class="card" style="padding:8px 10px;font-size:12px"><b>Patient</b> = mean of the probabilities of its slides.<br><b>Final model</b> = average of the 5 fold models.<br><span style="color:var(--muted)">Attention = where the model looked, not a pathologist’s annotation.</span></div>`,940,ROW0+340,9,{w:240});
+
+/* ---------- steps ---------- */
+const STEPS=[
+ {t:"One slide, one label",
+  p:"A whole-slide image is gigapixel-sized. We only know the diagnosis of the slide as a whole (Glioblastoma, Astrocytoma or Oligodendroglioma). Nobody has marked which regions show it. Learning from such a coarse label is called multiple instance learning (MIL).",
+  c:"slide  →  label: Glioblastoma   (no patch labels)", w:""},
+ {t:"Cut the slide into patches: the bag",
+  p:"Tissue is cut into 224 × 224 pixel tiles at 0.5 µm per pixel (about 20x). All patches of one slide form a bag, and each patch is an instance. The model sees a bag with one label, never a single patch with a label.",
+  c:"bag = {patch₁ … patchₙ}     # n is about 2,500–10,000 per slide; training cuts big bags to 4096 at random", w:""},
+ {t:"Virchow2 turns every patch into 2560 numbers",
+  p:"A pathology foundation model (Virchow2) reads each patch and writes a 2560-number summary of how it looks. It is frozen: it is never trained here. These numbers are computed once and stored, and ABMIL only works with them.",
+  c:"x = virchow2(patch)          # (n, 2560)", w:""},
+ {t:"Shrink 2560 numbers to 512",
+  p:"The first ABMIL layer is learned. It compresses each patch vector from 2560 to 512 numbers, keeping what helps to tell the subtypes apart.",
+  c:"h = fc(x)                    # Linear(2560→512) + ReLU + Dropout(0.25)   → (n, 512)", w:""},
+ {t:"Score every patch: how important is it?",
+  p:"A small network gives each patch one number, its attention score. High means “this patch matters for the diagnosis”. The score is computed from the patch alone.",
+  c:"a = w · tanh(V · h)          # Linear(512→256) → Tanh → Linear(256→1)   → (n,)", w:""},
+ {t:"Softmax turns scores into attention weights",
+  p:"The scores are converted into weights that are all positive and add up to 100%. A few patches end up with most of the weight (here patch 7 has almost half), and the unhelpful ones are faded out.",
+  c:"α = softmax(a)               # over the patches of the slide, Σ αᵢ = 1", w:""},
+ {t:"Weighted sum: one vector for the whole slide",
+  p:"The 512-number vectors of all patches are added up, each multiplied by its weight. The important patches dominate the result. Whether the slide had 800 or 10,000 patches, the result z always has 512 numbers.",
+  c:"z = α @ h                    # (n,) @ (n, 512) → (512,)", w:""},
+ {t:"Classifier: three probabilities",
+  p:"One last learned layer turns z into three scores, and softmax makes them probabilities that add up to 100%. The largest one is the predicted subtype of the slide.",
+  c:"p = softmax(head(z))         # Linear(512→3)   → [Glioblastoma, Astrocytoma, Oligodendroglioma]", w:""},
+ {t:"How it learns",
+  p:"During training the true slide label is known. The loss measures how wrong the three probabilities are, and the error is sent backwards to adjust the 512-layer, the attention network and the classifier together, so the attention learns by itself which patches help. Virchow2 stays frozen.",
+  c:"AdamW, lr 2e-4, weight decay 1e-4 · stop when validation loss stops improving · usually peaks within the first few epochs, then overfits", w:""},
+ {t:"Reading the result",
+  p:"The attention weights of every patch are drawn on the slide as a heatmap, and the highest-weighted patches can be shown to pathologists. Several slides of a patient are averaged into one patient prediction, and our final model averages the 5 models from cross-validation.",
+  c:"heatmap = α per patch · patient p = mean of slide p · final = mean of 5 fold models",
+  w:"Caution: in our ablation the attention was only partly faithful (mostly for Glioblastoma), so treat the heatmap as “model-highlighted regions”."},
+];
+
+/* ---------- controller ---------- */
+let step=0, timer=null;
+const cap=document.getElementById("caption");
+const dots=document.getElementById("dots");
+STEPS.forEach((_,i)=>{ const d=document.createElement("i"); d.onclick=()=>go(i); dots.appendChild(d); });
+const lastStep=STEPS.length-1;
+
+function render(){
+  inner.dataset.step=step;
+  placePatches(step);
+  els.forEach(e=>{
+    const on=step>=e._from && step<=e._until;
+    const dim=on && e._row!=null && !e.classList.contains("prob") && step>=5 && ALPHA[e._row]<0.06;
+    e.style.setProperty("--d",(on&&e.dataset.delay?e.dataset.delay:0)+"ms");
+    e.classList.toggle("on",on);
+    e.classList.toggle("dim",dim);
+    e.classList.toggle("new",on && e._from===step);
+    if(e._fill) e._fill.style.width=on?e._w+"%":"0";
+    if(e.classList.contains("prob")){ const f=e.querySelector(".fill"); f.style.width=on?PROBS[e._row]*100+"%":"0"; }
+  });
+  drawOverlay(ov, step===0?"none":(step===9?"heat":"grid"));
+  if(step===6) runFly(); else hideFly();
+  const s=STEPS[step];
+  cap.querySelector("h2").textContent=(step+1)+". "+s.t;
+  cap.querySelector("p").textContent=s.p;
+  cap.querySelector("code").textContent=s.c;
+  cap.querySelector(".warn").textContent=s.w;
+  cap.querySelector(".warn").style.display=s.w?"block":"none";
+  document.getElementById("counter").textContent=`Step ${step+1} of ${STEPS.length}`;
+  document.getElementById("prev").disabled=step===0;
+  const nx=document.getElementById("next"); nx.textContent=step===lastStep?"↺ Restart":"Next →";
+  [...dots.children].forEach((d,i)=>{ d.className=i<step?"done":(i===step?"cur":""); });
+}
+function go(n){ step=clamp(n,0,lastStep); render(); }
+function next(){ if(step===lastStep){ stopAuto(); go(0); } else go(step+1); }
+function prev(){ go(step-1); }
+function stopAuto(){ if(timer){ clearInterval(timer); timer=null; } document.getElementById("auto").textContent="▶ Auto-play"; }
+function toggleAuto(){
+  if(timer){ stopAuto(); return; }
+  if(step===lastStep) go(0);
+  document.getElementById("auto").textContent="❚❚ Pause";
+  timer=setInterval(()=>{ if(step>=lastStep){ stopAuto(); } else go(step+1); },6000);
+}
+document.getElementById("next").onclick=()=>{ stopAuto(); next(); };
+document.getElementById("prev").onclick=()=>{ stopAuto(); prev(); };
+document.getElementById("auto").onclick=toggleAuto;
+addEventListener("keydown",e=>{
+  if(["ArrowRight","PageDown"," "].includes(e.key)){ e.preventDefault(); stopAuto(); next(); }
+  else if(["ArrowLeft","PageUp"].includes(e.key)){ e.preventDefault(); stopAuto(); prev(); }
+  else if(e.key==="Home"){ go(0); } else if(e.key==="End"){ go(lastStep); }
+});
+
+/* scale the 1180x570 stage to the window */
+const wrap=document.getElementById("wrap");
+function fit(){
+  const availW=wrap.parentElement.clientWidth-32;
+  const availH=innerHeight-330;
+  const s=clamp(Math.min(availW/1180,availH/570,1.3),0.4,1.3);
+  inner.style.transform=`scale(${s})`;
+  inner.style.left=Math.max(0,(availW-1180*s)/2)+"px";
+  wrap.style.height=(570*s)+"px";
+}
+addEventListener("resize",fit);
+fit(); render();
+</script>
+</body>
+</html>
